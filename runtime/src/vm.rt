@@ -605,14 +605,27 @@ pub fn shared<S: Vm>(s: &S) { if s.commit(SHARED, 4096) { set_page(s.t(PAGES), S
 /// and the one below gets to be the guard. False with no room left.
 pub fn grow<S: Vm>(s: &S, at: u64) -> bool {
     let page_at = at & !0xFFF;
-    if at < s.t(STACK_LOW) || at >= s.t(STACK_HIGH) || page(s.t(PAGES), page_at) & GUARD == 0 { return false; }
-    set_page(s.t(PAGES), page_at, READ | WRITE | COMMITTED_PAGE);
-    s.guard(page_at, 4096, READ | WRITE | COMMITTED_PAGE);
+    if at < s.t(STACK_LOW) || at >= s.t(STACK_HIGH) { return false; }
+    let value = page(s.t(PAGES), page_at);
+    if value & GUARD != 0 {
+        set_page(s.t(PAGES), page_at, READ | WRITE | COMMITTED_PAGE);
+        s.guard(page_at, 4096, READ | WRITE | COMMITTED_PAGE);
+        poke(s.t(TEB) + 0x10, page_at);
+        let next = page_at - 4096;
+        // The last page stays out of reach.
+        if next <= s.t(STACK_LOW) { return false; }
+        return commit(s, next, 4096, READ | WRITE | GUARD | COMMITTED_PAGE);
+    }
+    // Reserved stack page touched (guard was skipped): commit it and place a new guard below.
+    if value & COMMITTED_PAGE != 0 { return false; }
+    if !commit(s, page_at, 4096, READ | WRITE | COMMITTED_PAGE) { return false; }
     poke(s.t(TEB) + 0x10, page_at);
     let next = page_at - 4096;
-    // The last page stays out of reach.
-    if next <= s.t(STACK_LOW) { return false; }
-    commit(s, next, 4096, READ | WRITE | GUARD | COMMITTED_PAGE)
+    if next <= s.t(STACK_LOW) { return true; }
+    if page(s.t(PAGES), next) & COMMITTED_PAGE == 0 {
+        return commit(s, next, 4096, READ | WRITE | GUARD | COMMITTED_PAGE);
+    }
+    true
 }
 
 /// Takes the guard off a page that isn't of the stack, and tells whether it had one.

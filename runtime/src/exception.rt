@@ -896,6 +896,7 @@ pub fn access<S: Sys>(s: &S, address: u64, kind: u64) {
         vm::unguard(s, address);
         raise(s, GUARD_PAGE_VIOLATION, 0, &[kind, address]);
     }
+    if address >= s.t(STACK_LOW) && address < s.t(STACK_HIGH) && vm::grow(s, address) { return; }
     raise(s, ACCESS_VIOLATION, 0, &[kind, address])
 }
 
@@ -908,6 +909,7 @@ pub fn refused<S: Sys>(s: &S, address: u64, kind: u64) -> Option<u64> {
         vm::unguard(s, address);
         return Some(GUARD_PAGE_VIOLATION);
     }
+    if address >= s.t(STACK_LOW) && address < s.t(STACK_HIGH) && vm::grow(s, address) { return None; }
     Some(ACCESS_VIOLATION)
 }
 
